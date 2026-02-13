@@ -9,7 +9,7 @@ license = "MIT"
 repository = "https://github.com/GeminiLab/soft-cycle"
 homepage = "https://github.com/GeminiLab/soft-cycle"
 documentation = "https://docs.rs/soft-cycle"
-keywords = ["async", "shutdown", "restart", "graceful", "tokio", "signal"]
+keywords = ["async", "shutdown", "restart", "graceful", "tokio"]
 categories = ["asynchronous", "concurrency"]
 
 [features]
