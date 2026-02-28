@@ -5,11 +5,12 @@ use std::sync::atomic::{
     AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering,
 };
 
-/// Trait for atomic wrapper types of primitive types that support atomic loads
-/// and stores. Other operations and orderings are ignored here.
+/// Trait for atomic wrapper types used as the storage for controller payloads.
 ///
-/// This trait is completely different from the `AtomicPrimitive` trait in the
-/// `std::sync::atomic` module, and serves a different purpose.
+/// Types implementing this trait support atomic load and store of an inner primitive;
+/// other operations and orderings are not used by the controller. Only payload types
+/// that can be represented by such an atomic type are usable with [`SoftCycleController`](crate::SoftCycleController).
+/// This trait is unrelated to the `AtomicPrimitive` trait in `std::sync::atomic`.
 pub trait AtomicPrimitive: Sync + Send + Sized {
     /// The primitive type that this atomic type is wrapping.
     type InnerPrimitive: Default;
@@ -76,6 +77,7 @@ impl<T> AtomicPrimitive for AtomicPtr<T> {
     }
 }
 
+/// Atomic storage for `*const T`. Used as [`Payload::UnderlyingAtomic`] for `*const T`.
 #[derive(Debug, Default)]
 pub struct AtomicConstPtr<T> {
     p: AtomicPtr<T>,
@@ -103,6 +105,7 @@ impl<T> AtomicPrimitive for AtomicConstPtr<T> {
     }
 }
 
+/// Atomic storage for `()`. Used as [`Payload::UnderlyingAtomic`] for the unit type.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AtomicUnit;
 
@@ -113,19 +116,18 @@ impl AtomicPrimitive for AtomicUnit {
         Self
     }
 
-    fn load(&self) -> Self::InnerPrimitive {
-        ()
-    }
+    fn load(&self) -> Self::InnerPrimitive {}
 
     fn store(&self, _: Self::InnerPrimitive) {}
 }
 
 /// Trait for payload types that can be stored and loaded atomically by the
-/// controller.
+/// [`SoftCycleController`](crate::SoftCycleController).
 ///
-/// To make a payload type usable by the controller, it must be representable by
-/// an atomic primitive type (which implements [`AtomicPrimitive`]), and
-/// convertible to and from the primitive type.
+/// A type implements `Payload` by specifying an [`UnderlyingAtomic`](Payload::UnderlyingAtomic)
+/// that implements [`AtomicPrimitive`], and implementing `From`/`Into` for the atomic’s inner
+/// type. Only types representable in a single atomic slot (e.g. primitives, pointers) are
+/// supported; the controller does not allocate or clone payloads.
 pub trait Payload:
     From<<Self::UnderlyingAtomic as AtomicPrimitive>::InnerPrimitive>
     + Into<<Self::UnderlyingAtomic as AtomicPrimitive>::InnerPrimitive>
