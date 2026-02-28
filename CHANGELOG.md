@@ -7,15 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.0] - 2025-02-28
 
-### Changed
-
-- Standardized public terminology around `notify`/`notified` across README and Rustdoc.
-- **Behavior**: When the controller is already in a notified state, `SoftCycleListener` now resolves **immediately** with that state (`true` for shutdown, `false` for restart), instead of waiting for the next notify. This aligns behavior with the common expectation and simplifies usage when checking after the fact.
-- README: document `try_notify`, `try_clear`, and `SoftCycleListener`; state that `global_instance` provides **async** free functions and that the global controller is lazily initialized on first use; update Notice to describe the new listener behavior.
-
 ### Added
 
+- **Payload system**: New `payload` module with `Payload` and `AtomicPrimitive` traits. Controller is generic over a payload type `T: Payload`. Supported payloads include `()`, `bool`, integer types (`u8`–`u64`, `i8`–`i64`, `usize`, `isize`), and raw pointers (`*mut T`, `*const T`). Enables arbitrary atomic payloads instead of a fixed shutdown/restart boolean.
+- **Global payload type**: `SoftCycleMessage` enum (`Shutdown` / `Restart`) with `From`/`Into` `u8` for the default global controller. Global `try_restart` / `try_shutdown` / `listener` / `clear` keep the same signatures but are implemented via `try_notify` / `try_clear` with this payload.
+- **Sequence numbers**: `try_notify` returns `Ok(sequence_number)` (monotonically increasing from 0); `try_clear` returns `Ok(sequence_number)` for the notification that was cleared.
 - CHANGELOG.md for release history.
+
+### Changed
+
+- **Breaking — controller API**: Replaced `try_restart`, `try_shutdown`, `try_trigger`, and `clear` with `try_notify(payload)` → `Result<u32, T>` and `try_clear()` → `Result<u32, ()>`. Controller type is now `SoftCycleController<T: Payload>` (default `T = ()`).
+- **Breaking — listener output**: `SoftCycleListener` is now generic and resolves to `Result<T, ()>` (the observed payload) instead of `bool`.
+- **Behavior**: When the controller is already in a notified state, a listener resolves **immediately** with that payload, instead of waiting for the next notify.
+- **Terminology**: Public docs and Rustdoc use `notify` / `notified` instead of `trigger` / `triggered`.
+- README and crate docs rewritten for the new API; `global_instance` still provides async free functions and lazy-initialized global controller.
 
 ## [0.1.0] - Initial release
 

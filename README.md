@@ -1,10 +1,11 @@
 # soft-cycle
 
-A small async Rust crate for coordinating **soft restarts** and **graceful shutdowns** around a shared `SoftCycleController`.
+[![Crates.io](https://img.shields.io/crates/v/soft-cycle)](https://crates.io/crates/soft-cycle)
+[![docs.rs](https://img.shields.io/docsrs/soft-cycle)](https://docs.rs/soft-cycle)
+[![License: MIT](https://img.shields.io/crates/l/soft-cycle)](LICENSE)
+[![CI](https://github.com/GeminiLab/soft-cycle/actions/workflows/ci.yml/badge.svg)](https://github.com/GeminiLab/soft-cycle/actions/workflows/ci.yml)
 
-**Minimum supported Rust version (MSRV):** 1.85.
-
-`SoftCycleController` is designed for async runtimes where many tasks need to observe lifecycle transitions without blocking:
+A small async Rust crate for coordinating **soft restarts** and **graceful shutdowns** around a shared `SoftCycleController`, designed for async runtimes where many tasks need to observe lifecycle transitions without blocking:
 
 - `try_notify(payload)` publishes a lifecycle notification and wakes current listeners, with an optional payload.
 - `try_clear()` transitions the controller back to the non-notified state.
