@@ -1,7 +1,8 @@
 [package]
 name = "soft-cycle"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
+rust-version = "1.85"
 authors = ["aarkegz <aarkegz@gmail.com>"]
 description = "Async controller for coordinating soft restarts and graceful shutdowns with shared listeners"
 readme = "README.md"
@@ -11,6 +12,7 @@ homepage = "https://github.com/GeminiLab/soft-cycle"
 documentation = "https://docs.rs/soft-cycle"
 keywords = ["async", "shutdown", "restart", "graceful", "tokio"]
 categories = ["asynchronous", "concurrency"]
+include = ["CHANGELOG.md", "README.md", "src/", "LICENSE"]
 
 [features]
 default = ["global_instance"]

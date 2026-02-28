@@ -1,86 +1,79 @@
 # soft-cycle
 
-A small async Rust crate for coordinating **soft restarts** and **graceful shutdowns** using a shared controller. Tasks can wait on a listener and react when a restart or shutdown is triggered.
+[![Crates.io](https://img.shields.io/crates/v/soft-cycle)](https://crates.io/crates/soft-cycle)
+[![docs.rs](https://img.shields.io/docsrs/soft-cycle)](https://docs.rs/soft-cycle)
+[![License: MIT](https://img.shields.io/crates/l/soft-cycle)](LICENSE)
+[![CI](https://github.com/GeminiLab/soft-cycle/actions/workflows/ci.yml/badge.svg)](https://github.com/GeminiLab/soft-cycle/actions/workflows/ci.yml)
+
+A small async Rust crate for coordinating **soft restarts** and **graceful shutdowns** around a shared `SoftCycleController`, designed for async runtimes where many tasks need to observe lifecycle transitions without blocking:
+
+- `try_notify(payload)` publishes a lifecycle notification and wakes current listeners, with an optional payload.
+- `try_clear()` transitions the controller back to the non-notified state.
+- `listener()` returns a future that resolves when being notified with the observed payload.
 
 ## Usage
 
-Use [`SoftCycleController::new`] to create a new controller instance. Use [`try_restart`](SoftCycleController::try_restart) and [`try_shutdown`](SoftCycleController::try_shutdown) to trigger a restart or shutdown respectively. Only the first call to either method will succeed until the controller is cleared via [`clear`](SoftCycleController::clear). Use the [`listener`](SoftCycleController::listener) method to be notified when a restart or shutdown is triggered.
+Use [`SoftCycleController::new`] to create a new controller instance. Call [`try_notify`](SoftCycleController::try_notify) to publish a notification with a payload and get `Ok(sequence_number)` on success (or `Err(payload)` if already notified), where `sequence_number` is a monotonically increasing number starting from 0. Call [`try_clear`](SoftCycleController::try_clear) to clear the notified state and get `Ok(sequence_number)` for the cleared notification (or `Err(())` if not currently notified). Call [`listener`](SoftCycleController::listener) to create a [`SoftCycleListener`] future that resolves with `Ok(payload)` when a notification is observed.
 
-### Notice
+### Guarantees
 
-If `listener` is called while the controller is already in a triggered state, it will resolve on the next trigger, not the current one.
-
-Currently, shutdowns and restarts are only distinguishable by the boolean returned by the listener: `true` for shutdown, `false` for restart. They have no other differing behavior.
+- **Linearizable order**: All `try_notify` and `try_clear` operations are linearizable with respect to a single global order.
+- **Non-blocking**: `try_notify` and `try_clear` are synchronous and never block.
+- **Listener completion**: A listener created after a notification and before the next clearance completes immediately with the current payload. A listener created after a clear and before the next notification completes in a finite number of polls (usually one) after the next `try_notify`. If multiple notify/clear cycles occur after a listener is created, it returns one of those payloads (no guarantee of returning the earliest or latest); this is a rare scenario and is not likely to happen unless `try_notify` and `try_clear` are called multiple times in a very short time frame.
 
 ## Features
 
-- **`global_instance`** (default): Enables a process-wide default controller and the free functions [`get_lifetime_controller`], [`try_restart`], [`try_shutdown`], [`listener`], and [`clear`] at the crate root.
+- **`global_instance`** (default): Enables a process-wide default controller and the async free functions [`get_lifetime_controller`], [`try_restart`], [`try_shutdown`], [`listener`], and [`clear`] at the crate root. The global controller uses `SoftCycleMessage` as the payload type, which contains `Shutdown` and `Restart` variants.
 
 ## Example
 
 ```rust
+use soft_cycle::{SoftCycleController, SoftCycleMessage};
 use std::sync::Arc;
-
-use soft_cycle::SoftCycleController;
-use tokio::time::{sleep, Duration};
+use tokio::time::{sleep, Duration, timeout};
 
 #[tokio::main]
 async fn main() {
-    let controller = Arc::new(SoftCycleController::new());
+    let controller = Arc::new(SoftCycleController::<SoftCycleMessage>::new());
 
-    // Spawn a task to trigger a restart or shutdown
-    let controller_clone = controller.clone();
-    tokio::spawn(async move {
-        // Simulate some external event triggering a restart
-        sleep(Duration::from_secs(2)).await;
-        assert!(controller_clone.try_restart().await);
-        controller_clone.clear();
-        // Simulate some external event triggering a shutdown
-        sleep(Duration::from_secs(2)).await;
-        assert!(controller_clone.try_shutdown().await);
-    });
-
-    // Simulate another working task
-    let controller_clone = controller.clone();
-    tokio::spawn(async move {
+    // Worker that reacts to notifications.
+    let worker_controller = controller.clone();
+    let worker = tokio::spawn(async move {
         loop {
-            println!("Worker is doing some work...");
-
-            tokio::select! {
-                _ = sleep(Duration::from_millis(500)) => {},
-                is_shutdown = controller_clone.listener() => {
-                    if is_shutdown {
-                        println!("Worker received shutdown signal.");
-                        break;
-                    } else {
-                        println!("Worker received restart signal.");
-                    }
+            let payload = worker_controller.listener().await.unwrap();
+            match payload {
+                SoftCycleMessage::Shutdown => {
+                    println!("worker: shutdown");
+                    break;
+                }
+                SoftCycleMessage::Restart => {
+                    println!("worker: restart");
                 }
             }
         }
     });
 
-    // Do something while waiting for the trigger: increment a counter and
-    // print it every 200 milliseconds
-    let mut counter = 0;
-    loop {
-        tokio::select! {
-            _ = sleep(Duration::from_millis(200)) => {
-                counter += 1;
-                println!("Main loop counter: {}", counter);
-            }
-            is_shutdown = controller.listener() => {
-                if is_shutdown {
-                    println!("Main loop received shutdown signal.");
-                    break;
-                } else {
-                    println!("Main loop received restart signal.");
-                    // Reset counter on restart
-                    counter = 0;
-                }
-            }
-        }
-    }
+    // Producer notifies restart.
+    assert_eq!(controller.try_notify(SoftCycleMessage::Restart), Ok(0));
+    // Already notified, returns Err.
+    assert_eq!(controller.try_notify(SoftCycleMessage::Restart), Err(SoftCycleMessage::Restart));
+    // Clear when restart handling phase is done.
+    assert_eq!(controller.try_clear(), Ok(0));
+    // Already cleared, returns Err.
+    assert_eq!(controller.try_clear(), Err(()));
+
+    sleep(Duration::from_millis(100)).await;
+
+    // Producer notifies restart again.
+    assert_eq!(controller.try_notify(SoftCycleMessage::Restart), Ok(1));
+    // Clear when restart handling phase is done.
+    assert_eq!(controller.try_clear(), Ok(1));
+
+    sleep(Duration::from_millis(100)).await;
+
+    // Producer notifies shutdown.
+    assert_eq!(controller.try_notify(SoftCycleMessage::Shutdown), Ok(2));
+    // Optional: wait for worker to observe shutdown.
+    timeout(Duration::from_secs(2), worker).await.unwrap().unwrap();
 }
 ```
-
