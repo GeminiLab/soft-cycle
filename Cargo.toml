@@ -1,6 +1,6 @@
 [package]
 name = "soft-cycle"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 authors = ["aarkegz <aarkegz@gmail.com>"]
 description = "Async controller for coordinating soft restarts and graceful shutdowns with shared listeners"
