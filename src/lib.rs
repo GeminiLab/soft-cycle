@@ -411,11 +411,7 @@ mod tests {
         // try_notify sequence numbers must be unique and contiguous from 0.
         let n = notify_seqs.len();
         let unique: std::collections::HashSet<u32> = notify_seqs.iter().copied().collect();
-        assert_eq!(
-            unique.len(),
-            n,
-            "every try_notify Ok(seq) must be unique"
-        );
+        assert_eq!(unique.len(), n, "every try_notify Ok(seq) must be unique");
         for seq in 0..n as u32 {
             assert!(
                 notify_seqs.contains(&seq),
